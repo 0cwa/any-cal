@@ -320,8 +320,14 @@ The window runs from local midnight up to the next local midnight. Results
 retain their full intervals, with exclusive ends. A timed event without an end
 is a point on its start day. A DATE defaults to one local day. Floating times
 use the plan zone. Timed DTEND fixes elapsed length across repetitions, while
-days and weeks in DURATION follow the calendar. Ambiguous starts use the first
-instant. Generated times in a DST gap are skipped without consuming COUNT.
+days and weeks in DURATION follow the calendar. Duration units are case-insensitive.
+Weeks stand alone, and DATE events accept only whole days or weeks.
+
+Ambiguous starts use the first instant. Generated times in a DST gap are
+skipped without consuming COUNT. Explicit timed DTSTART, RDATE, EXDATE and
+RECURRENCE-ID values in a gap return an unsupported-input error. Shifting them
+forward could select or cancel a different occurrence. All-day dates still
+resolve their midnight boundaries independently, even when midnight is skipped.
 
 The Event Reference key pairs the account/Space/object fingerprint with the
 original recurrence slot (date, floating wall time or absolute instant).

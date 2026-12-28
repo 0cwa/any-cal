@@ -1,5 +1,5 @@
 use super::{time::Start, Error, RecurrenceId, Result};
-use jiff::{tz::AmbiguousOffset, Timestamp};
+use jiff::Timestamp;
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_DAYS: u32 = 36_600;
@@ -72,16 +72,10 @@ pub(super) fn expand(
             continue;
         }
         // A nonexistent local recurrence neither occurs nor consumes COUNT.
-        if !start.all_day()
-            && matches!(
-                start.zone.to_ambiguous_timestamp(wall).offset(),
-                AmbiguousOffset::Gap { .. }
-            )
-        {
-            continue;
+        if let Some(slot) = start.slot(wall)? {
+            slots.insert(slot);
+            generated += 1;
         }
-        slots.insert(start.slot(wall)?);
-        generated += 1;
     }
     Ok(())
 }

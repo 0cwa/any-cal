@@ -2,7 +2,7 @@ use super::{one, Error, RecurrenceId, Result};
 use crate::ical::{Component, Property};
 use jiff::{
     civil::{Date, DateTime},
-    tz::{TimeZone, TimeZoneDatabase},
+    tz::{AmbiguousOffset, TimeZone, TimeZoneDatabase},
     SignedDuration, Span, Timestamp,
 };
 
@@ -87,12 +87,24 @@ impl Start {
         self.form == Form::Date
     }
 
-    pub fn slot(&self, wall: DateTime) -> Result<RecurrenceId> {
-        Ok(match self.form {
-            Form::Date => RecurrenceId::Date(wall.date()),
-            Form::Floating => RecurrenceId::Floating(wall),
-            Form::Absolute => RecurrenceId::Instant(self.zone.to_timestamp(wall)?),
-        })
+    pub fn slot(&self, wall: DateTime) -> Result<Option<RecurrenceId>> {
+        if self.all_day() {
+            return Ok(Some(RecurrenceId::Date(wall.date())));
+        }
+        let time = self.zone.to_ambiguous_timestamp(wall);
+        if matches!(time.offset(), AmbiguousOffset::Gap { .. }) {
+            return Ok(None);
+        }
+        Ok(Some(if self.form == Form::Floating {
+            RecurrenceId::Floating(wall)
+        } else {
+            RecurrenceId::Instant(time.compatible()?)
+        }))
+    }
+
+    pub fn explicit_slot(&self) -> Result<RecurrenceId> {
+        // Sliding a gap forward could cancel or replace a different, real slot.
+        self.slot(self.wall)?.ok_or(Error::Unsupported)
     }
 
     pub fn related_slot(
@@ -105,7 +117,7 @@ impl Start {
         if self.form != other.form {
             return Err(Error::Malformed);
         }
-        other.slot(other.wall)
+        other.explicit_slot()
     }
 }
 
@@ -125,6 +137,28 @@ impl RecurrenceId {
 enum Length {
     Exact(SignedDuration),
     Nominal(Span),
+}
+
+// Jiff also accepts ISO durations outside the VEVENT grammar, including
+// mixed weeks and zero-valued years. Check the units before parsing quantities.
+fn duration(value: &str, all_day: bool) -> Result<Span> {
+    let value = value
+        .strip_prefix('+')
+        .unwrap_or(value)
+        .to_ascii_uppercase();
+    let body = value.strip_prefix('P').ok_or(Error::Malformed)?;
+    let units: String = body.chars().filter(|c| !c.is_ascii_digit()).collect();
+    if !matches!(units.as_str(), "W" | "D") {
+        let time = units.strip_prefix('D').unwrap_or(&units);
+        if all_day || !matches!(time, "TH" | "THM" | "THMS" | "TM" | "TMS" | "TS") {
+            return Err(Error::Malformed);
+        }
+    }
+    let span: Span = value.parse()?;
+    if !span.is_positive() {
+        return Err(Error::Malformed);
+    }
+    Ok(span)
 }
 
 pub(super) struct Timing {
@@ -160,21 +194,7 @@ impl Timing {
                     Length::Exact(elapsed)
                 }
             }
-            (None, Some(prop)) => {
-                let value = prop.value.strip_prefix('+').unwrap_or(&prop.value);
-                let span: Span = value.parse()?;
-                if !value.starts_with('P')
-                    || !span.is_positive()
-                    || span.get_years() != 0
-                    || span.get_months() != 0
-                    || value.contains(['.', ','])
-                    || (value.contains('W') && value.contains(['T', 'D']))
-                    || (start.all_day() && value.contains('T'))
-                {
-                    return Err(Error::Malformed);
-                }
-                Length::Nominal(span)
-            }
+            (None, Some(prop)) => Length::Nominal(duration(&prop.value, start.all_day())?),
             (None, None) if start.all_day() => Length::Nominal(Span::new().days(1)),
             (None, None) => Length::Exact(SignedDuration::ZERO),
         };

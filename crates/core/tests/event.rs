@@ -249,3 +249,92 @@ fn invalid_or_unsupported_series_never_look_like_empty_days() {
         Err(Error::ExpansionLimit)
     );
 }
+
+#[test]
+fn explicit_gap_identifiers_cannot_alias_the_real_slot_after_a_clock_jump() {
+    let series = "DTSTART;TZID=Europe/Stockholm:20260328T033000\nRRULE:FREQ=DAILY;COUNT=3";
+    let query = |fields: &str| {
+        occurrences_on(
+            &source(),
+            Available,
+            &calendar(fields),
+            date(2026, 3, 29),
+            "UTC",
+        )
+    };
+    assert_eq!(query(series).unwrap()[0].start, utc("2026-03-29T01:30:00Z"));
+    for field in [
+        "EXDATE;TZID=Europe/Stockholm:20260329T023000",
+        "RDATE;TZID=Europe/Stockholm:20260329T023000",
+        "END:VEVENT\nBEGIN:VEVENT\nUID:meeting\nRECURRENCE-ID;TZID=Europe/Stockholm:20260329T023000\nDTSTART:20260329T120000Z",
+    ] {
+        assert_eq!(query(&format!("{series}\n{field}")), Err(Error::Unsupported), "{field}");
+    }
+    assert!(query(&format!(
+        "{series}\nEXDATE;TZID=Europe/Stockholm:20260329T033000"
+    ))
+    .unwrap()
+    .is_empty());
+}
+
+#[test]
+fn duration_uses_icalendar_units_even_when_values_are_zero_or_lowercase() {
+    let query = |start, duration| {
+        occurrences_on(
+            &source(),
+            Available,
+            &calendar(&format!("DTSTART{start}\nDURATION:{duration}")),
+            date(2026, 9, 23),
+            "UTC",
+        )
+    };
+    let timed = ":20260923T090000Z";
+    let date_only = ";VALUE=DATE:20260923";
+    for bad in [
+        "P1wT1H", "P1Wt1h", "P0Y1D", "P0M1D", "P1W1D", "PT1.5H", "PT1H2S", "PT0M", "P1DT",
+    ] {
+        assert_eq!(query(timed, bad), Err(Error::Malformed), "{bad}");
+    }
+    assert_eq!(query(date_only, "P1Dt0s"), Err(Error::Malformed));
+    assert_eq!(
+        query(timed, "pt1h").unwrap()[0].end,
+        utc("2026-09-23T10:00:00Z")
+    );
+    assert_eq!(
+        query(timed, "PT30M").unwrap()[0].end,
+        utc("2026-09-23T09:30:00Z")
+    );
+    assert_eq!(
+        query(date_only, "+p1w").unwrap()[0].end,
+        utc("2026-09-30T00:00:00Z")
+    );
+}
+
+#[test]
+fn unsupported_rules_and_orphan_overrides_fail_closed() {
+    let series = "DTSTART:20260923T090000Z\nRRULE:FREQ=DAILY;COUNT=2";
+    let query = |extra| {
+        occurrences_on(
+            &source(),
+            Available,
+            &calendar(&format!("{series}\n{extra}")),
+            date(2026, 9, 23),
+            "UTC",
+        )
+    };
+    for extra in [
+        "RDATE;VALUE=PERIOD:20260924T090000Z/PT1H",
+        "END:VEVENT\nBEGIN:VEVENT\nUID:meeting\nRECURRENCE-ID:20260924T090000Z\nEXRULE:FREQ=DAILY\nSTATUS:CANCELLED",
+        "END:VEVENT\nBEGIN:VEVENT\nUID:meeting\nRECURRENCE-ID;RANGE=THISANDFUTURE:20260924T090000Z\nSTATUS:CANCELLED",
+    ] {
+        assert_eq!(query(extra),Err(Error::Unsupported),"{extra}");
+    }
+    assert_eq!(query("END:VEVENT\nBEGIN:VEVENT\nUID:meeting\nRECURRENCE-ID:20260925T090000Z\nSTATUS:CANCELLED"),Err(Error::Malformed));
+    let many = vec!["20260923T090000Z"; 4097].join(",");
+    assert_eq!(query(&format!("RDATE:{many}")), Err(Error::ExpansionLimit));
+    let embedded = Calendar::parse(&format!("BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Custom\nEND:VTIMEZONE\nBEGIN:VEVENT\nUID:meeting\n{series}\nEND:VEVENT\nEND:VCALENDAR\n")).unwrap();
+    assert_eq!(
+        occurrences_on(&source(), Available, &embedded, date(2026, 9, 23), "UTC"),
+        Err(Error::Unsupported)
+    );
+}
