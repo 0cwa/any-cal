@@ -327,12 +327,22 @@ fn unsupported_rules_and_orphan_overrides_fail_closed() {
         "END:VEVENT\nBEGIN:VEVENT\nUID:meeting\nRECURRENCE-ID:20260924T090000Z\nEXRULE:FREQ=DAILY\nSTATUS:CANCELLED",
         "END:VEVENT\nBEGIN:VEVENT\nUID:meeting\nRECURRENCE-ID;RANGE=THISANDFUTURE:20260924T090000Z\nSTATUS:CANCELLED",
     ] {
-        assert_eq!(query(extra),Err(Error::Unsupported),"{extra}");
+        assert_eq!(query(extra), Err(Error::Unsupported), "{extra}");
     }
-    assert_eq!(query("END:VEVENT\nBEGIN:VEVENT\nUID:meeting\nRECURRENCE-ID:20260925T090000Z\nSTATUS:CANCELLED"),Err(Error::Malformed));
+    assert_eq!(
+        query(
+            "END:VEVENT\nBEGIN:VEVENT\nUID:meeting\n\
+             RECURRENCE-ID:20260925T090000Z\nSTATUS:CANCELLED"
+        ),
+        Err(Error::Malformed)
+    );
     let many = vec!["20260923T090000Z"; 4097].join(",");
     assert_eq!(query(&format!("RDATE:{many}")), Err(Error::ExpansionLimit));
-    let embedded = Calendar::parse(&format!("BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Custom\nEND:VTIMEZONE\nBEGIN:VEVENT\nUID:meeting\n{series}\nEND:VEVENT\nEND:VCALENDAR\n")).unwrap();
+    let embedded = Calendar::parse(&format!(
+        "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Custom\nEND:VTIMEZONE\n\
+         BEGIN:VEVENT\nUID:meeting\n{series}\nEND:VEVENT\nEND:VCALENDAR\n"
+    ))
+    .unwrap();
     assert_eq!(
         occurrences_on(&source(), Available, &embedded, date(2026, 9, 23), "UTC"),
         Err(Error::Unsupported)
