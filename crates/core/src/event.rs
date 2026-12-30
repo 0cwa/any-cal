@@ -147,7 +147,7 @@ pub fn occurrences_on(
     let start = &timing.start;
     let rule = one(master, "RRULE")?;
     let recurring = rule.is_some() || master.properties_named("RDATE").next().is_some();
-    let mut slots = BTreeSet::from([start.explicit_slot()?]);
+    let mut slots = BTreeSet::from([timing.start_slot]);
     let mut excluded = BTreeSet::new();
     let mut explicit = exceptions.len();
     for (name, set) in [("RDATE", &mut slots), ("EXDATE", &mut excluded)] {
@@ -184,8 +184,7 @@ pub fn occurrences_on(
                 continue;
             }
             let moved = Timing::parse(event, &local)?;
-            let actual = moved.start.explicit_slot()?;
-            (moved.interval(actual)?, moved.start.all_day())
+            (moved.interval(moved.start_slot)?, moved.start.all_day())
         } else {
             (timing.interval(slot)?, start.all_day())
         };

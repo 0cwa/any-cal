@@ -102,7 +102,7 @@ impl Start {
         }))
     }
 
-    pub fn explicit_slot(&self) -> Result<RecurrenceId> {
+    fn explicit_slot(&self) -> Result<RecurrenceId> {
         // Sliding a gap forward could cancel or replace a different, real slot.
         self.slot(self.wall)?.ok_or(Error::Unsupported)
     }
@@ -163,6 +163,7 @@ fn duration(value: &str, all_day: bool) -> Result<Span> {
 
 pub(super) struct Timing {
     pub start: Start,
+    pub start_slot: RecurrenceId,
     length: Length,
 }
 
@@ -170,6 +171,8 @@ impl Timing {
     pub fn parse(event: &Component, local: &TimeZone) -> Result<Self> {
         let prop = one(event, "DTSTART")?.ok_or(Error::Malformed)?;
         let start = Start::parse(prop, &prop.value, local)?;
+        // Resolving a gap directly would shift DTSTART forward, possibly onto DTEND.
+        let start_slot = start.explicit_slot()?;
         let length = match (one(event, "DTEND")?, one(event, "DURATION")?) {
             (Some(_), Some(_)) => return Err(Error::Malformed),
             (Some(prop), None) => {
@@ -184,9 +187,8 @@ impl Timing {
                     }
                     Length::Nominal(days)
                 } else {
-                    let elapsed = start
-                        .zone
-                        .to_timestamp(start.wall)?
+                    let elapsed = start_slot
+                        .instant(&start.zone)?
                         .duration_until(end.zone.to_timestamp(end.wall)?);
                     if !elapsed.is_positive() {
                         return Err(Error::Malformed);
@@ -198,7 +200,11 @@ impl Timing {
             (None, None) if start.all_day() => Length::Nominal(Span::new().days(1)),
             (None, None) => Length::Exact(SignedDuration::ZERO),
         };
-        Ok(Self { start, length })
+        Ok(Self {
+            start,
+            start_slot,
+            length,
+        })
     }
 
     pub fn interval(&self, slot: RecurrenceId) -> Result<(Timestamp, Timestamp)> {

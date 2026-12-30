@@ -278,6 +278,28 @@ fn explicit_gap_identifiers_cannot_alias_the_real_slot_after_a_clock_jump() {
 }
 
 #[test]
+fn gap_starts_are_unsupported_before_dtend_can_mask_them() {
+    let gap = "DTSTART;TZID=Europe/Stockholm:20260329T023000\n\
+               DTEND;TZID=Europe/Stockholm:20260329T033000";
+    let moved = format!(
+        "DTSTART;TZID=Europe/Stockholm:20260328T090000\nRRULE:FREQ=DAILY;COUNT=2\n\
+         END:VEVENT\nBEGIN:VEVENT\nUID:meeting\nRECURRENCE-ID:20260329T070000Z\n{gap}"
+    );
+    for fields in [gap, &moved] {
+        assert_eq!(
+            occurrences_on(
+                &source(),
+                Available,
+                &calendar(fields),
+                date(2026, 3, 29),
+                STOCKHOLM,
+            ),
+            Err(Error::Unsupported)
+        );
+    }
+}
+
+#[test]
 fn duration_uses_icalendar_units_even_when_values_are_zero_or_lowercase() {
     let query = |start, duration| {
         occurrences_on(
