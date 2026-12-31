@@ -309,6 +309,45 @@ not authoritative for recurrence or lossless time-zone interpretation.
 Event References cache only the bounded source fields needed for useful local
 relations/views. Personal annotations remain destination-owned.
 
+### Local-day membership in core
+
+`any_cal_core::event::occurrences_on` reads one canonical `ical::Calendar` with
+one master VEVENT and its same-UID exceptions. Callers supply the authorized
+foreign identity, availability, civil date and IANA zone. The query uses Jiff's
+bundled zone database. It reads no clock, changes no source and writes no plan.
+
+The window runs from local midnight up to the next local midnight. Results
+retain their full intervals, with exclusive ends. A timed event without an end
+is a point on its start day. A DATE defaults to one local day. Floating times
+use the plan zone. Timed DTEND fixes elapsed length across repetitions, while
+days and weeks in DURATION follow the calendar. Duration units are case-insensitive.
+Weeks stand alone, and DATE events accept only whole days or weeks.
+
+Ambiguous starts use the first instant. Generated times in a DST gap are
+skipped without consuming COUNT. Explicit timed DTSTART, RDATE, EXDATE and
+RECURRENCE-ID values in a gap return an unsupported-input error. Shifting them
+forward could select or cancel a different occurrence. All-day dates still
+resolve their midnight boundaries independently, even when midnight is skipped.
+
+The Event Reference key pairs the account/Space/object fingerprint with the
+original recurrence slot (date, floating wall time or absolute instant).
+Standalone events use only the fingerprint. Moving an exception changes its
+effective interval while retaining its key. Overlapping days therefore select
+the same reference. The caller still scopes private references to a destination.
+
+The initial subset supports DAILY and WEEKLY with INTERVAL, COUNT and plain
+BYDAY (Monday week start), plus RDATE, EXDATE and individual RECURRENCE-ID
+overrides. Duplicate slots coalesce and EXDATE takes precedence. A cancelled
+exception removes its slot. A cancelled master, archived source or deleted
+source contributes no active members. Unavailability returns a distinct error
+so callers can preserve stale references. No outcome authorizes deleting notes.
+
+Unsupported rules, period RDATEs, range exceptions, embedded VTIMEZONE rules
+and unknown zones return errors. Rule expansion scans up to 36,600 calendar days
+from DTSTART. A series can supply up to 4,096 explicit dates, exclusions and
+overrides combined. Exceeding either limit returns an error without partial results.
+Broader VEVENT support remains in [#7](https://github.com/0cwa/any-cal/issues/7).
+
 ## DAV boundary
 
 Default DAV behavior remains canonical:

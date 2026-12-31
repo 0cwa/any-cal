@@ -4,6 +4,7 @@ pub mod composition;
 pub mod domain;
 pub mod envelope;
 pub mod etag;
+pub mod event;
 pub mod freebusy;
 pub mod ical;
 pub mod memory_repository;
